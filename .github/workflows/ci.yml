@@ -34,6 +34,11 @@ jobs:
         eval "$(direnv export bash)"
         npm ci
 
+    - name: NPM lint
+      run: |
+        eval "$(direnv export bash)"
+        npm run lint
+
     - name: NPM test
       run: |
         eval "$(direnv export bash)"

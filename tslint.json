@@ -1,0 +1,11 @@
+{
+  "defaultSeverity": "error",
+  "rules": {
+    "function-constructor": true,
+    "no-eval": true,
+    "no-debugger": true,
+    "no-duplicate-variable": true,
+    "no-var-keyword": true,
+    "no-unused-expression": true
+  }
+}
