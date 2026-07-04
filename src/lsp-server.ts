@@ -28,6 +28,8 @@ export interface IServerOptions {
   affixFile: string;
   dicFile: string;
   personalDicFile: string | null | undefined;
+  checkLineComments: boolean;
+  checkBlockComments: boolean;
 }
 
 export class LspServer {
@@ -101,11 +103,20 @@ export class LspServer {
     for (let file of files) {
       let document = this.documents.get(file);
       if (!document) continue;
-      const diagnostics = await spellcheckTypst(this.nodehun, document.getText());
-      this.options.lspClient.publishDiagnostics({
-        uri: document.uri,
-        diagnostics,
-      });
+      try {
+        const diagnostics = await spellcheckTypst(this.nodehun, document.getText(), {
+          lineComments: this.options.checkLineComments,
+          blockComments: this.options.checkBlockComments,
+        });
+        this.options.lspClient.publishDiagnostics({
+          uri: document.uri,
+          diagnostics,
+        });
+      } catch (e) {
+        // Don't let one document's failure (e.g. a wasm load error) abandon the rest or surface as an
+        // unhandled rejection from the debounced call.
+        this.logger.error("Failed to compute diagnostics for " + document.uri, e);
+      }
     }
   }
 

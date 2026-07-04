@@ -4,12 +4,12 @@ type Diagnostic = import("vscode-languageserver").Diagnostic;
 
 export const initialText = "Misspelling. Suggestions: ";
 
-// We identify the prose to spellcheck using the real Typst parser: `codemirror-lang-typst` wraps the
-// official `typst-syntax` Rust crate compiled to WebAssembly. We drive the WASM `TypstWasmParser` directly
-// (no CodeMirror/Lezer editor layer) to get a positioned syntax tree, then collect the text the author
-// actually wrote — `Text` nodes whose parent is a `Markup` node. That rule naturally covers headings, list
-// items, emphasis/strong, and the markup inside content blocks like `#strike[...]`, while excluding code,
-// raw blocks (`Text` under `Raw`), math (`MathText`), string arguments (`Str`), comments, labels and refs.
+// We identify the prose to spellcheck using the real Typst parser — the official `typst-syntax` Rust crate
+// compiled to WebAssembly (vendored in ./wasm; see wasm/README.md). We drive the WASM `TypstWasmParser`
+// directly to get a positioned syntax tree, then collect the text the author actually wrote — `Text` nodes
+// whose parent is a `Markup` node. That rule naturally covers headings, list items, emphasis/strong, and the
+// markup inside content blocks like `#strike[...]`, while excluding code, raw blocks (`Text` under `Raw`),
+// math (`MathText`), string arguments (`Str`), comments, labels and refs.
 //
 // Offsets from the parser are UTF-16 code units (they match JS string indices and LSP character positions),
 // so no byte/char conversion is needed.
@@ -32,10 +32,20 @@ interface Word {
   endChar: number;
 }
 
-// A word is a run of letters/digits/apostrophes/hyphens with at least one letter. Underscore and star are
-// Typst emphasis/strong delimiters (their own syntax nodes), so they never appear inside a Text node.
-const WORD_RE = /[A-Za-z0-9'’-]+/g;
-const hasLetter = (s: string) => /[A-Za-z]/.test(s);
+// Which non-markup text to also check. Comments are opaque in Typst (their bodies aren't parsed as markup),
+// so `// ...` and `/* ... */` are skipped by default; enable these to catch typos in author notes. The `//`
+// and `/* */` delimiters aren't word characters, so they're naturally excluded from the words themselves.
+export interface SpellcheckOptions {
+  lineComments?: boolean;
+  blockComments?: boolean;
+}
+
+// A word is a run of (Unicode) letters/digits/apostrophes/hyphens with at least one letter. Using \p{L}
+// keeps accented words whole (e.g. "café", "naïve") instead of splitting on the accented character.
+// Underscore and star are Typst emphasis/strong delimiters (their own syntax nodes), so they never appear
+// inside a Text node.
+const WORD_RE = /[\p{L}0-9'’-]+/gu;
+const hasLetter = (s: string) => /\p{L}/u.test(s);
 
 interface Bindings {
   TypstWasmParser: any;
@@ -44,27 +54,28 @@ interface Bindings {
 
 let bindingsPromise: Promise<Bindings> | null = null;
 
-// Import an ESM module from this CommonJS module. Wrapping `import()` in a Function keeps TypeScript, Babel
-// and webpack from rewriting it into a `require()` (which cannot load `codemirror-lang-typst`'s ESM WASM
-// glue). `codemirror-lang-typst` is resolved from node_modules at runtime, like the native `nodehun` dep.
+// Import an ESM module by file path from this CommonJS module. Wrapping `import()` in a Function keeps
+// TypeScript, Babel and webpack from rewriting it into a `require()`, which can't load the ESM wasm glue.
+// tslint:disable-next-line:function-constructor
 const importEsm: (url: string) => Promise<any> = new Function("url", "return import(url)") as any;
 
-// The real runtime require. eval() hides it from webpack so require.resolve() returns a filesystem path
-// (webpack's own require.resolve returns a numeric module id); under ts-node/jest this is just require.
-const nodeRequire: NodeRequire = eval("require");
-
 async function getBindings(): Promise<Bindings> {
-  if (!bindingsPromise) bindingsPromise = loadBindings();
+  if (!bindingsPromise) {
+    bindingsPromise = loadBindings().catch((err) => {
+      // Don't cache a failed load; let a later diagnostics request retry.
+      bindingsPromise = null;
+      throw err;
+    });
+  }
   return bindingsPromise;
 }
 
 async function loadBindings(): Promise<Bindings> {
-  const fs = nodeRequire("fs");
-  const path = nodeRequire("path");
-  const { pathToFileURL } = nodeRequire("url");
+  const fs = require("fs");
+  const path = require("path");
+  const { pathToFileURL } = require("url");
 
-  // .../codemirror-lang-typst/dist/index.cjs -> .../codemirror-lang-typst/wasm
-  const wasmDir = path.join(path.dirname(nodeRequire.resolve("codemirror-lang-typst")), "..", "wasm");
+  const wasmDir = findWasmDir(fs, path);
 
   // The wasm-pack "bundler" glue is separate from instantiation: it exposes __wbg_set_wasm(exports) so we
   // can instantiate the .wasm ourselves (no bundler, no --experimental-wasm-modules flag). The .wasm imports
@@ -88,7 +99,17 @@ async function loadBindings(): Promise<Bindings> {
   return { TypstWasmParser: bg.TypstWasmParser, idToName };
 }
 
-export async function extractProseWords(source: string): Promise<Word[]> {
+// Locate the vendored wasm (see ./wasm). It sits next to the bundle (release tarball / dist) or one level up
+// from the compiled source during dev (ts-node/jest run from src/).
+function findWasmDir(fs: any, path: any): string {
+  const candidates = [path.join(__dirname, "wasm"), path.join(__dirname, "..", "wasm")];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, "typst_syntax_bg.wasm"))) return dir;
+  }
+  throw new Error(`Could not find the vendored Typst wasm; looked in: ${candidates.join(", ")}`);
+}
+
+export async function extractProseWords(source: string, options: SpellcheckOptions = {}): Promise<Word[]> {
   const { TypstWasmParser, idToName } = await getBindings();
 
   const parser = new TypstWasmParser(source);
@@ -104,7 +125,7 @@ export async function extractProseWords(source: string): Promise<Word[]> {
   // between two Text nodes (e.g. "doesn't" -> "doesn" + "'" + "t"); bridging the span keeps contractions
   // whole instead of flagging the fragments.
   const ranges: Array<[number, number]> = [];
-  collectProseRanges(tree, 0, "", idToName, ranges);
+  collectProseRanges(tree, 0, "", idToName, ranges, options);
   ranges.sort((a, b) => a[0] - b[0]);
 
   const lineStarts = buildLineStarts(source);
@@ -134,17 +155,22 @@ function collectProseRanges(
   parentName: string,
   idToName: Record<number, string>,
   ranges: Array<[number, number]>,
+  options: SpellcheckOptions,
 ) {
   const name = idToName[node.kind];
 
   if (parentName === "Markup" && (name === "Text" || name === "SmartQuote")) {
+    ranges.push([start, start + node.length]);
+  } else if (name === "LineComment" && options.lineComments) {
+    ranges.push([start, start + node.length]);
+  } else if (name === "BlockComment" && options.blockComments) {
     ranges.push([start, start + node.length]);
   }
 
   const children = node.children || [];
   const positions = node.positions || [];
   for (let i = 0; i < children.length; i++) {
-    collectProseRanges(children[i], start + (positions[i] || 0), name, idToName, ranges);
+    collectProseRanges(children[i], start + (positions[i] || 0), name, idToName, ranges, options);
   }
 }
 
@@ -181,8 +207,8 @@ function offsetToPosition(lineStarts: number[], offset: number): { line: number;
   return { line, character: offset - lineStarts[line] };
 }
 
-export async function spellcheckTypst(nodehun: Nodehun, typst: string): Promise<Diagnostic[]> {
-  const words = await extractProseWords(typst);
+export async function spellcheckTypst(nodehun: Nodehun, typst: string, options: SpellcheckOptions = {}): Promise<Diagnostic[]> {
+  const words = await extractProseWords(typst, options);
 
   const diagnostics: Diagnostic[] = [];
   for (const word of words) {

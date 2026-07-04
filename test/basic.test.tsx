@@ -1,5 +1,5 @@
 
-import {spellcheckTypst} from "../src/spellcheck-typst";
+import {spellcheckTypst, SpellcheckOptions} from "../src/spellcheck-typst";
 
 test('Works for a basic sentence', async () => {
   await spell(`A basicq sentence`, [[0, 2, 8]]);
@@ -42,8 +42,24 @@ test('Skips math', async () => {
   await spell(`Value $sum$ is misspeld`, [[0, 15, 23]]);
 });
 
-test('Skips line comments', async () => {
+test('Skips line comments by default', async () => {
   await spell(`Realz text // wrongg`, [[0, 0, 5]]);
+});
+
+test('Checks line comments when enabled', async () => {
+  await spell(`Realz text // wrongg`, [[0, 0, 5], [0, 14, 20]], { lineComments: true });
+});
+
+test('Skips block comments by default', async () => {
+  await spell(`Textz /* wrongg */ end`, [[0, 0, 5]]);
+});
+
+test('Checks block comments when enabled', async () => {
+  await spell(`Textz /* wrongg */ end`, [[0, 0, 5], [0, 9, 15]], { blockComments: true });
+});
+
+test('Line-comment flag does not check block comments', async () => {
+  await spell(`Textz /* wrongg */ end`, [[0, 0, 5]], { lineComments: true });
 });
 
 test('Skips code statements', async () => {
@@ -82,6 +98,11 @@ test(`Allows hyphens`, async () => {
   await spell(`The president is the commander-in-chief`, []);
 });
 
+test('Keeps accented words whole (does not split on the accent)', async () => {
+  // With an ASCII-only word regex this would flag "rdz" (or "w"); the whole "wördz" should be one span.
+  await spell(`A wördz here`, [[0, 2, 7]]);
+});
+
 test(`Tokenizes on punctuation`, async () => {
   await spell(`Oh good, it doesn't get confused by this`, []);
   await spell(`Oh good; it doesn't get confused by this`, []);
@@ -101,14 +122,14 @@ const nodehun = new Nodehun(affix, dictionary);
  * Return a list of spelling error locations as a tuple,
  * [line number, start ch, end ch]
  */
-async function sp(input: string): Array<[number, number, number]> {
-  let diagnostics = await spellcheckTypst(nodehun, input);
+async function sp(input: string, options: SpellcheckOptions = {}): Array<[number, number, number]> {
+  let diagnostics = await spellcheckTypst(nodehun, input, options);
   return diagnostics.map((x) =>
     [x.range.start.line, x.range.start.character, x.range.end.character]
   );
 }
 
-async function spell(input: string, locations: Array<[number, number, number]>) {
-  const locs = await sp(input);
+async function spell(input: string, locations: Array<[number, number, number]>, options: SpellcheckOptions = {}) {
+  const locs = await sp(input, options);
   expect(locs).toStrictEqual(locations);
 }

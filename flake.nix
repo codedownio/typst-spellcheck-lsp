@@ -91,6 +91,8 @@
                   in
                     lib.hasInfix "/src/" name
                     || baseName == "src"
+                    || lib.hasInfix "/wasm/" name
+                    || baseName == "wasm"
                     || baseName == "package.json"
                     || baseName == "package-lock.json"
                     || baseName == "tsconfig.json"
@@ -109,6 +111,7 @@
                   chmod u+w ./node_modules
                   export PATH="node_modules/.bin:$PATH"
 
+                  # `npm run build` also copies the vendored Typst wasm into dist/ (see package.json).
                   npm run build
                   mv dist $out
                 '';

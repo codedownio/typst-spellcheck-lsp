@@ -1,6 +1,6 @@
 {
   "name": "typst-spellcheck-lsp",
-  "version": "0.7.0",
+  "version": "0.1.0",
   "description": "Typst spellchecker over Language Server Protocol (LSP)",
   "author": "TypeFox, CodeDown, and others",
   "license": "Apache-2.0",
@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "child_process": "^1.0.2",
-    "codemirror-lang-typst": "^0.4.0",
     "commander": "^10.0.1",
     "nodehun": "^3.0.2",
     "os": "^0.1.2",
@@ -25,12 +24,12 @@
     "vscode-uri": "^1.0.5"
   },
   "scripts": {
-    "build": "rm -rf dist && webpack --config webpack.config.js",
+    "build": "rm -rf dist && webpack --config webpack.config.js && cp -r wasm dist/wasm",
     "build_tsc": "rm -rf dist && tsc",
     "check": "ts-node ./src/test-spellchecker.ts",
     "clean": "rm -rf dist",
     "dev": "npx tsc -w --noEmit",
-    "lint": "tslint -c ../tslint.json --project .",
+    "lint": "tslint -c tslint.json --project .",
     "prepare": "echo 'skip'",
     "start": "node dist/index.js",
     "start-dev": "ts-node ./src/index.ts --stdio",

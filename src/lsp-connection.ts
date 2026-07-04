@@ -16,6 +16,8 @@ export interface IServerOptions {
     affixFile: string;
     dicFile: string;
     personalDicFile: string | null | undefined;
+    checkLineComments: boolean;
+    checkBlockComments: boolean;
 }
 
 export function createLspConnection(options: IServerOptions): lsp.IConnection {
@@ -28,6 +30,8 @@ export function createLspConnection(options: IServerOptions): lsp.IConnection {
         affixFile: options.affixFile,
         dicFile: options.dicFile,
         personalDicFile: options.personalDicFile,
+        checkLineComments: options.checkLineComments,
+        checkBlockComments: options.checkBlockComments,
     });
 
     connection.onInitialize(server.initialize.bind(server));

@@ -19,6 +19,9 @@ program
 
     .option("--personal-dic-file <path>", "Path to hunspell personal dictionary file")
 
+    .option("--check-line-comments", "Spellcheck the contents of line comments (// ...)")
+    .option("--check-block-comments", "Spellcheck the contents of block comments (/* ... */)")
+
     .option("--stdio", "use stdio")
     .option("--node-ipc", "use node-ipc")
     .option("--log-level <logLevel>", "A number indicating the log level (4 = log, 3 = info, 2 = warn, 1 = error). Defaults to `2`.")
@@ -51,4 +54,6 @@ createLspConnection({
     affixFile: options.affixFile,
     dicFile: options.dicFile,
     personalDicFile: options.personalDicFile,
+    checkLineComments: !!options.checkLineComments,
+    checkBlockComments: !!options.checkBlockComments,
 }).listen();

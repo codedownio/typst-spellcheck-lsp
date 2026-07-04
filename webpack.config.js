@@ -21,11 +21,14 @@ module.exports = {
     ],
   },
   target: "node",
+  // Keep the real Node __dirname so spellcheck-typst can find the vendored wasm next to the bundle.
+  node: {
+    __dirname: false,
+    __filename: false,
+  },
   externals: {
-    // Emit real require()s so these load from node_modules at runtime (native addon / WASM glue that
-    // can't be bundled). codemirror-lang-typst's WASM is instantiated by hand in spellcheck-typst.
+    // The native addon can't be bundled; emit a real require() that resolves from node_modules at runtime.
     nodehun: "commonjs nodehun",
-    "codemirror-lang-typst": "commonjs codemirror-lang-typst",
   },
   resolve: {
     extensions: [".tsx", ".ts", ".js"],
